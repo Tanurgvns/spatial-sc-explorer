@@ -1,9 +1,21 @@
 # Single-Cell + Spatial Integration Explorer
 
 A Streamlit app for exploring 10x Genomics **Visium** and **Xenium** data end-to-end:
-QC → normalization → PCA/clustering → an MD-style **PCA report** panel (free-energy-landscape
-style density, gene correlation matrix, variance chart, projection KDEs) → spatial
-visualization → neighborhood enrichment → reference-based cell-type deconvolution.
+QC → normalization → PCA/clustering → an MD-style PCA report panel → spatial
+visualization → neighbourhood enrichment → reference-based cell-type deconvolution.
+
+**Live app:** https://spatial-sc-explorer.streamlit.app/
+
+## Features
+
+| Module | What it does |
+|---|---|
+| **Quality control** | Auto-detects human `MT-` / mouse `mt-` genes; violin plots; cell/gene filtering with before/after counts |
+| **PCA report** | 2×2 panel styled after MD essential-dynamics figures: density landscape (PC1/PC2), top-loading gene correlations, explained variance, projection KDEs. Exportable PNG |
+| **Clustering & UMAP** | Leiden clusters, gene-expression UMAP (defaults to the top HVG), cluster sizes |
+| **Spatial** | Clusters and gene expression on tissue coordinates |
+| **Neighbourhood enrichment** | Squidpy spatial graph + permutation z-scores between cluster pairs, exportable heatmap |
+| **Deconvolution** | Wilcoxon marker-gene signature matrix from a reference `.h5ad` + per-spot NNLS; heatmap, stacked bars, spatial pie glyphs, CSV export |
 
 ## Install
 
@@ -11,8 +23,9 @@ visualization → neighborhood enrichment → reference-based cell-type deconvol
 pip install -r requirements.txt
 ```
 
-`squidpy` pulls in `leidenalg`/`igraph` for clustering and neighborhood enrichment;
-if you hit build issues on Apple Silicon, install via conda instead:
+The UI needs **Streamlit ≥ 1.48**. Add `streamlit>=1.48` to `requirements.txt`.
+
+`squidpy` pulls in `leidenalg` / `igraph`. On Apple Silicon, if builds fail, use conda:
 `conda install -c conda-forge squidpy scanpy leidenalg python-igraph`.
 
 ## Run
@@ -21,51 +34,25 @@ if you hit build issues on Apple Silicon, install via conda instead:
 streamlit run app.py
 ```
 
+The theme lives in `.streamlit/config.toml`. Commit this file so Streamlit Cloud uses it too. It also raises the upload limit to 1 GB.
+
 ## Using the app
 
-1. **Load spatial sample** — zip the sample's output folder and upload it:
-   - **Visium**: the SpaceRanger `outs/` folder (must contain
-     `filtered_feature_bc_matrix.h5` and a `spatial/` subfolder with
-     `scalefactors_json.json`, `tissue_positions.csv`, and the hires/lowres images).
-   - **Xenium**: the Xenium output folder (must contain `cell_feature_matrix.h5`
-     and `cells.parquet` or `cells.csv.gz`).
-   - Or upload a plain `.h5ad` (AnnData) file directly.
-   - Format is auto-detected, or you can force it in the dropdown.
+1. **Load a sample** (sidebar → *1 · Load spatial sample*)
+   - **Visium:** zip of the SpaceRanger `outs/` folder (`filtered_feature_bc_matrix.h5` + `spatial/` with `scalefactors_json.json`, `tissue_positions.csv`, images)
+   - **Xenium:** zip of the Xenium output folder (`cell_feature_matrix.h5` + `cells.parquet` or `cells.csv.gz`)
+   - **AnnData:** a plain `.h5ad`
+   - Format is auto-detected, or can be forced.
+2. **Set parameters** in sections 2–4. These sit inside a form, so moving sliders doesn't recompute anything until you click **Run analysis pipeline**.
+3. **Explore the tabs.** A progress tracker at the top shows which stages are done.
+4. **(Optional) Deconvolve:** load a reference `.h5ad` in section 5. The app guesses which column holds the cell types (`cell_type`, `annotation`, …), and you can change it.
+5. **Export:** processed `.h5ad` (sidebar), PCA report and enrichment PNGs, proportions CSV.
 
-2. **Set QC / normalization / clustering parameters** in the sidebar, then click
-   **▶ Run full pipeline**. This runs, in order:
-   - QC metric calculation (auto-detects human `MT-` / mouse `mt-` mito genes)
-   - Cell/gene filtering (min genes, min cells, max % mito)
-   - Normalization (CPM-style total-count + log1p) and HVG selection
-   - Scaling → PCA → kNN graph → Leiden clustering → UMAP
-
-3. Explore the tabs:
-   - **QC** — violin plots of counts/genes/%mito
-   - **PCA Report** — 2×2 report styled after MD essential-dynamics figures:
-     cell-state density landscape (PC1/PC2), top-loading-gene correlation matrix,
-     explained-variance bars + cumulative curve, PC1/PC2 projection KDEs
-   - **Clustering / UMAP** — cluster UMAP + gene-expression UMAP + cluster sizes
-   - **Spatial** — tissue-coordinate plots by cluster or by gene
-   - **Neighborhood Enrichment** — squidpy spatial neighbor graph + permutation
-     z-scores between cluster pairs, plotted as a correlation-style heatmap
-   - **Deconvolution** — upload a reference single-cell `.h5ad` with a cell-type
-     column in `.obs`; the app builds a marker-gene signature matrix (Wilcoxon
-     rank-genes per type) and solves per-spot NNLS to estimate cell-type
-     proportions, visualized as a cluster×type heatmap, stacked composition bars,
-     and spatial pie-glyphs.
-
-4. Download the processed `.h5ad`, the PCA report PNG, or the deconvolution
-   proportions CSV from the relevant tab/sidebar.
+Re-running the pipeline with new parameters always starts from the **original raw counts**, so data is never normalized twice.
 
 ## Notes & limitations
 
-- The deconvolution method here is a lightweight NNLS-on-marker-genes approach —
-  good for quick exploration, not a replacement for cell2location/RCTD/Tangram
-  in a publication pipeline.
-- Xenium files load via `squidpy.read.xenium` when possible, with a manual
-  `cell_feature_matrix.h5` + `cells.parquet/csv.gz` fallback.
-- Large Xenium/Visium datasets: spatial and pie-glyph plots subsample points for
-  rendering speed (configurable via the "max points" sliders).
-- All heavy computation (PCA, clustering, neighborhood enrichment, deconvolution)
-  is triggered explicitly by buttons so the app doesn't recompute on every widget
-  interaction.
+- The NNLS-on-marker-genes deconvolution is for quick exploration. For publication pipelines, use cell2location, RCTD or Tangram instead.
+- Xenium loads via `squidpy.read.xenium` when possible. If that fails, the app reads `cell_feature_matrix.h5` + cells table directly.
+- Spatial and pie-glyph plots subsample large datasets to keep rendering fast. Adjust this with the "max spots" slider.
+- Heavy computation (pipeline, enrichment, deconvolution) runs only when you click its button.
